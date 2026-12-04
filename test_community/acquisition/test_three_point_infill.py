@@ -6,6 +6,7 @@
 
 import inspect
 
+import numpy as np
 import torch
 from botorch.fit import fit_gpytorch_mll
 from botorch.models import SingleTaskGP
@@ -203,12 +204,44 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
     def test_invalid_tolerance_raises(self):
         model = self._make_model(torch.double)
         bounds = self._bounds(torch.double)
-        for tolerance in (-1.0, float("nan"), "0.1", None):
+        for tolerance in (
+            -1.0,
+            float("nan"),
+            "0.1",
+            None,
+            True,
+            torch.tensor([1e-3, 1e-3]),
+        ):
             with self.subTest(tolerance=tolerance):
                 with self.assertRaises(ValueError):
                     optimize_acqf_three_point_infill(
                         model=model, bounds=bounds, tolerance=tolerance
                     )
+
+    def test_accepts_real_scalar_tolerances(self):
+        model = self._make_model(torch.double)
+        bounds = self._bounds(torch.double)
+        default = self._optimize(model, bounds)
+        for tolerance in (1e-3, np.float32(1e-3), torch.tensor(1e-3)):
+            with self.subTest(tolerance=tolerance):
+                result = self._optimize(model, bounds, tolerance=tolerance)
+                self.assertEqual(result.criteria, default.criteria)
+
+    def test_skipped_criterion_keeps_its_own_row(self):
+        model = self._make_model(torch.double, seed=1)
+        bounds = self._bounds(torch.double)
+        distinct = self._optimize(model, bounds, tolerance=0.0)
+        unit = self._unit(distinct.criterion_candidates, bounds)
+        d01 = (unit[0] - unit[1]).abs().max().item()
+        d02 = (unit[0] - unit[2]).abs().max().item()
+        self.assertLess(d01, d02)
+
+        result = self._optimize(model, bounds, tolerance=d01)
+        self.assertEqual(result.criteria, ((0.0, 1.0), (-1.0,)))
+        self.assertTrue(
+            torch.equal(result.candidates, result.criterion_candidates[[0, 2]])
+        )
+        self.assertTrue(torch.equal(result.values, result.criterion_values[[0, 2]]))
 
     def test_rows_are_distinct_and_cover_every_criterion(self):
         model = self._make_model(torch.double)

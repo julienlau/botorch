@@ -9,7 +9,9 @@ Three-point infill: one candidate per signed confidence-bound criterion.
 
 For each of the criteria ``b = 0``, ``b = +1`` and ``b = -1`` of
 :class:`SignedConfidenceBound`, one candidate is optimized on its own. The
-criteria do not see each other's candidates.
+criteria do not see each other's candidates. Candidates that coincide within
+the tolerance are merged, so the batch holds one to three distinct rows. The
+per-criterion candidates and values are also returned.
 
 Contributor: julienlau
 """
@@ -81,7 +83,11 @@ def optimize_acqf_three_point_infill(
         within ``tolerance`` of it, or starts a new row. A merged row keeps the
         location of the earliest criterion that produced it.
     """
-    if not (isinstance(tolerance, (int, float)) and tolerance >= 0):
+    try:
+        valid = not isinstance(tolerance, bool) and bool(tolerance >= 0)
+    except (TypeError, RuntimeError):
+        valid = False
+    if not valid:
         raise ValueError("tolerance must be a non-negative number.")
 
     candidates = []
