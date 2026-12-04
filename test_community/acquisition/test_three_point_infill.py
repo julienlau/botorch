@@ -214,7 +214,6 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
             True,
             False,
             np.bool_(True),
-            np.True_,
             np.array(True),
             np.array([True]),
             torch.tensor(True),
@@ -275,8 +274,11 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
         d01 = (unit[0] - unit[1]).abs().max().item()
         d02 = (unit[0] - unit[2]).abs().max().item()
         self.assertLess(d02, d01)
+        below_d01 = float(np.nextafter(d01, 0.0))
+        self.assertLess(below_d01, d01)
 
-        for value in (d02, d01 * (1 - 1e-6)):
+        for value in (d02, below_d01):
+            self.assertEqual(float(Decimal(repr(value))), value)
             for tolerance in (
                 value,
                 np.float64(value),
