@@ -69,10 +69,11 @@ def optimize_acqf_three_point_infill(
         model: A fitted single-output GP model.
         bounds: A ``2 x d`` tensor of lower and upper bounds for each feature,
             as in :func:`botorch.optim.optimize_acqf`.
-        tolerance: The largest difference, in normalized box coordinates
-            ``(x - lower) / (upper - lower)``, between two candidates that
-            still counts as coincident. Must be a non-negative number.
-            Defaults to ``1e-3``; pass another value to override it.
+        tolerance: The largest absolute difference over the coordinates, between
+            two candidates in normalized box coordinates
+            ``(x - lower) / (upper - lower)``, that still counts as coincident.
+            Must be a non-negative number. Defaults to ``1e-3``; pass another
+            value to override it.
 
     Returns:
         A :class:`ThreePointInfillResult`. Walking the criteria in the order
@@ -100,7 +101,9 @@ def optimize_acqf_three_point_infill(
     criterion_values = torch.stack(values)
 
     lower, upper = bounds
-    unit = (criterion_candidates - lower) / (upper - lower)
+    span = upper - lower
+    span = torch.where(span > 0, span, torch.ones_like(span))
+    unit = (criterion_candidates - lower) / span
     rows = []
     criteria = []
     for i, b in enumerate(THREE_POINT_INFILL_B_VALUES):

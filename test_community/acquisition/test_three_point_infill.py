@@ -123,6 +123,19 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
         )
         self.assertTrue(torch.equal(result.values, result.criterion_values[:1]))
 
+    def test_zero_width_coordinate_merges_without_nan(self):
+        model = self._make_model(torch.double)
+        bounds = torch.tensor(
+            [[0.0, 0.5], [1.0, 0.5]], device=self.device, dtype=torch.double
+        )
+        result = self._optimize(model, bounds, tolerance=1.0)
+        self.assertFalse(torch.isnan(result.candidates).any())
+        self.assertEqual(result.criteria, ((0.0, 1.0, -1.0),))
+        self.assertEqual(result.candidates.shape, torch.Size([1, 2]))
+        self.assertTrue(
+            torch.equal(result.candidates[0], result.criterion_candidates[0])
+        )
+
     def test_zero_tolerance_keeps_distinct_criteria(self):
         model = self._make_model(torch.double)
         bounds = self._bounds(torch.double)
@@ -155,18 +168,23 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
         self.assertNotEqual(merged.criteria, default.criteria)
 
     def test_gap_equal_to_tolerance_merges_criteria(self):
-        model = self._make_model(torch.double)
-        bounds = self._bounds(torch.double)
-        distinct = self._optimize(model, bounds, tolerance=0.0)
-        unit = self._unit(distinct.criterion_candidates[:2], bounds)
-        gap = (unit[0] - unit[1]).abs().max().item()
-        self.assertGreater(gap, 0.0)
+        model = self._make_model(torch.double, fit=True)
+        for bounds in (self._bounds(torch.double), self._non_unit_bounds()):
+            with self.subTest(bounds=bounds):
+                distinct = self._optimize(model, bounds, tolerance=0.0)
+                unit = self._unit(distinct.criterion_candidates[:2], bounds)
+                gap = (unit[0] - unit[1]).abs().max().item()
+                self.assertGreater(gap, 0.0)
 
-        at_gap = self._optimize(model, bounds, tolerance=gap)
-        self.assertTrue(any(0.0 in row and 1.0 in row for row in at_gap.criteria))
+                at_gap = self._optimize(model, bounds, tolerance=gap)
+                self.assertTrue(
+                    any(0.0 in row and 1.0 in row for row in at_gap.criteria)
+                )
 
-        below_gap = self._optimize(model, bounds, tolerance=gap * (1 - 1e-6))
-        self.assertFalse(any(0.0 in row and 1.0 in row for row in below_gap.criteria))
+                below_gap = self._optimize(model, bounds, tolerance=gap * (1 - 1e-6))
+                self.assertFalse(
+                    any(0.0 in row and 1.0 in row for row in below_gap.criteria)
+                )
 
     def test_invalid_tolerance_raises(self):
         model = self._make_model(torch.double)
