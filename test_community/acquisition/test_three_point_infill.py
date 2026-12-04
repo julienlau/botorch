@@ -229,6 +229,7 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
             Decimal("-1"),
             1 + 0j,
             np.complex128(1 + 0j),
+            torch.tensor(1 + 0j),
             10**400,
         ):
             with self.subTest(tolerance=tolerance):
@@ -265,6 +266,27 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
                 expected = self._optimize(model, bounds, tolerance=float(tolerance))
                 self.assertEqual(result.criteria, expected.criteria)
                 self.assertEqual(result.criteria, ((0.0, 1.0, -1.0),))
+
+    def test_converted_tolerance_is_exact_at_the_gaps(self):
+        model = self._make_model(torch.double)
+        bounds = self._bounds(torch.double)
+        distinct = self._optimize(model, bounds, tolerance=0.0)
+        unit = self._unit(distinct.criterion_candidates, bounds)
+        d01 = (unit[0] - unit[1]).abs().max().item()
+        d02 = (unit[0] - unit[2]).abs().max().item()
+        self.assertLess(d02, d01)
+
+        for value in (d02, d01 * (1 - 1e-6)):
+            for tolerance in (
+                value,
+                np.float64(value),
+                torch.tensor(value, dtype=torch.float64),
+                np.array(value, dtype=np.float64),
+                Decimal(repr(value)),
+            ):
+                with self.subTest(value=value, tolerance=tolerance):
+                    result = self._optimize(model, bounds, tolerance=tolerance)
+                    self.assertEqual(result.criteria, ((0.0, -1.0), (1.0,)))
 
     def test_skipped_criterion_keeps_its_own_row(self):
         model = self._make_model(torch.double, seed=1)
