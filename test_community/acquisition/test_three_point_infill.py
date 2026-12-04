@@ -410,6 +410,21 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
                 matches = candidates[:, None, :] == starting_points[:restarts, 0, :]
                 self.assertTrue(matches.all(dim=-1).any(dim=-1).all())
 
+    def test_explicit_best_only_and_acq_values_true_are_accepted(self):
+        model = self._make_model(torch.double)
+        bounds = self._bounds(torch.double)
+        result = self._optimize(
+            model,
+            bounds,
+            return_best_only=True,
+            return_acq_values=True,
+        )
+        self.assertIsInstance(result, ThreePointInfillResult)
+        self.assertEqual(result.criterion_candidates.shape, torch.Size([3, 2]))
+        self.assertEqual(result.criterion_values.shape, torch.Size([3]))
+        candidates = result.criterion_candidates
+        self.assertTrue(((bounds[0] <= candidates) & (candidates <= bounds[1])).all())
+
     @staticmethod
     def _fail_if_optimized(*args, **kwargs):
         raise AssertionError("optimization started before the guard")
