@@ -18,6 +18,7 @@ Contributor: julienlau
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import NamedTuple
 
 import numpy as np
@@ -56,10 +57,12 @@ class ThreePointInfillResult(NamedTuple):
     criterion_values: Tensor
 
 
-def _is_boolean(value: object) -> bool:
+def _is_real(value: object) -> bool:
     if isinstance(value, Tensor):
-        return value.dtype == torch.bool
-    return np.asarray(value).dtype == np.bool_
+        return not value.is_complex() and value.dtype != torch.bool
+    if isinstance(value, Decimal):
+        return True
+    return np.asarray(value).dtype.kind in "iuf"
 
 
 def optimize_acqf_three_point_infill(
@@ -91,12 +94,13 @@ def optimize_acqf_three_point_infill(
         location of the earliest criterion that produced it.
     """
     try:
-        valid = not _is_boolean(tolerance) and bool(tolerance >= 0)
-    except (TypeError, RuntimeError, ValueError):
+        valid = _is_real(tolerance) and bool(tolerance >= 0)
+        if valid:
+            tolerance = float(tolerance)
+    except (ArithmeticError, TypeError, RuntimeError, ValueError):
         valid = False
     if not valid:
         raise ValueError("tolerance must be a non-negative number.")
-    tolerance = float(tolerance)
 
     candidates = []
     values = []

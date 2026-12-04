@@ -211,12 +211,22 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
             "0.1",
             None,
             True,
+            False,
             np.bool_(True),
+            np.True_,
             np.array(True),
             np.array([True]),
             torch.tensor(True),
             torch.tensor(False),
+            np.array([1e-3, 1e-3]),
+            np.array([1e-3]),
+            np.array([[1e-3]]),
             torch.tensor([1e-3, 1e-3]),
+            Decimal("NaN"),
+            Decimal("-1"),
+            1 + 0j,
+            np.complex128(1 + 0j),
+            10**400,
         ):
             with self.subTest(tolerance=tolerance):
                 with self.assertRaises(ValueError):
