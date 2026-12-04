@@ -81,7 +81,7 @@ def optimize_acqf_three_point_infill(
         within ``tolerance`` of it, or starts a new row. A merged row keeps the
         location of the earliest criterion that produced it.
     """
-    if not tolerance >= 0:
+    if not (isinstance(tolerance, (int, float)) and tolerance >= 0):
         raise ValueError("tolerance must be a non-negative number.")
 
     candidates = []

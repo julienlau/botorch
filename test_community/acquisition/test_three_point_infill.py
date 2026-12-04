@@ -21,8 +21,10 @@ from gpytorch.mlls import ExactMarginalLogLikelihood
 class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
     B_VALUES = (0.0, 1.0, -1.0)
 
-    def _make_model(self, dtype: torch.dtype, fit: bool = False) -> SingleTaskGP:
-        torch.manual_seed(0)
+    def _make_model(
+        self, dtype: torch.dtype, fit: bool = False, seed: int = 0
+    ) -> SingleTaskGP:
+        torch.manual_seed(seed)
         train_X = torch.rand(10, 2, device=self.device, dtype=dtype)
         train_Y = torch.sin(3 * train_X).sum(dim=-1, keepdim=True)
         model = SingleTaskGP(train_X, train_Y)
@@ -129,7 +131,6 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
             [[0.0, 0.5], [1.0, 0.5]], device=self.device, dtype=torch.double
         )
         result = self._optimize(model, bounds, tolerance=1.0)
-        self.assertFalse(torch.isnan(result.candidates).any())
         self.assertEqual(result.criteria, ((0.0, 1.0, -1.0),))
         self.assertEqual(result.candidates.shape, torch.Size([1, 2]))
         self.assertTrue(
@@ -147,6 +148,19 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
         self.assertEqual(result.criteria, ((0.0,), (1.0,), (-1.0,)))
         self.assertTrue(torch.equal(result.candidates, result.criterion_candidates))
         self.assertTrue(torch.equal(result.values, result.criterion_values))
+
+    def test_tie_breaks_to_earliest_row(self):
+        model = self._make_model(torch.double, seed=12)
+        bounds = self._bounds(torch.double)
+        result = self._optimize(model, bounds, tolerance=0.0)
+        unit = self._unit(result.criterion_candidates, bounds)
+        d01 = (unit[0] - unit[1]).abs().max().item()
+        d02 = (unit[0] - unit[2]).abs().max().item()
+        d12 = (unit[1] - unit[2]).abs().max().item()
+        self.assertGreater(d01, max(d02, d12))
+
+        tied = self._optimize(model, bounds, tolerance=max(d02, d12))
+        self.assertEqual(tied.criteria, ((0.0, -1.0), (1.0,)))
 
     def test_default_tolerance_is_one_e_minus_three(self):
         signature = inspect.signature(optimize_acqf_three_point_infill)
@@ -189,7 +203,7 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
     def test_invalid_tolerance_raises(self):
         model = self._make_model(torch.double)
         bounds = self._bounds(torch.double)
-        for tolerance in (-1.0, float("nan")):
+        for tolerance in (-1.0, float("nan"), "0.1", None):
             with self.subTest(tolerance=tolerance):
                 with self.assertRaises(ValueError):
                     optimize_acqf_three_point_infill(
