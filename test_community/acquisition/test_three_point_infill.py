@@ -335,7 +335,11 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
             model,
             bounds,
             inequality_constraints=[
-                (torch.tensor([0]), torch.tensor([-1.0], dtype=torch.double), -0.6)
+                (
+                    torch.tensor([0], device=self.device),
+                    torch.tensor([-1.0], device=self.device, dtype=torch.double),
+                    -0.6,
+                )
             ],
         )
         self.assertTrue((constrained.criterion_candidates[:, 0] <= 0.6 + 1e-6).all())
@@ -347,7 +351,11 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
             model,
             bounds,
             equality_constraints=[
-                (torch.tensor([1]), torch.tensor([1.0], dtype=torch.double), 0.3)
+                (
+                    torch.tensor([1], device=self.device),
+                    torch.tensor([1.0], device=self.device, dtype=torch.double),
+                    0.3,
+                )
             ],
         )
         self.assertAllClose(
@@ -402,14 +410,28 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
                 matches = candidates[:, None, :] == starting_points[:restarts, 0, :]
                 self.assertTrue(matches.all(dim=-1).any(dim=-1).all())
 
+    @staticmethod
+    def _fail_if_optimized(*args, **kwargs):
+        raise AssertionError("optimization started before the guard")
+
     def test_return_best_only_false_raises(self):
         model = self._make_model(torch.double)
         bounds = self._bounds(torch.double)
         with self.assertRaises(ValueError):
-            self._optimize(model, bounds, return_best_only=False)
+            self._optimize(
+                model,
+                bounds,
+                return_best_only=False,
+                ic_generator=self._fail_if_optimized,
+            )
 
     def test_return_acq_values_false_raises(self):
         model = self._make_model(torch.double)
         bounds = self._bounds(torch.double)
         with self.assertRaises(ValueError):
-            self._optimize(model, bounds, return_acq_values=False)
+            self._optimize(
+                model,
+                bounds,
+                return_acq_values=False,
+                ic_generator=self._fail_if_optimized,
+            )
