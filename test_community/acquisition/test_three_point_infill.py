@@ -5,6 +5,7 @@
 # LICENSE file in the root directory of this source tree.
 
 import inspect
+from decimal import Decimal
 
 import numpy as np
 import torch
@@ -211,6 +212,8 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
             None,
             True,
             np.bool_(True),
+            np.array(True),
+            np.array([True]),
             torch.tensor(True),
             torch.tensor(False),
             torch.tensor([1e-3, 1e-3]),
@@ -224,11 +227,17 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
     def test_accepts_real_scalar_tolerances(self):
         model = self._make_model(torch.double)
         bounds = self._bounds(torch.double)
-        default = self._optimize(model, bounds)
-        for tolerance in (1e-3, np.float32(1e-3), torch.tensor(1e-3)):
+        for tolerance in (
+            1e-3,
+            np.float32(1e-3),
+            torch.tensor(1e-3),
+            np.array(1e-3),
+            Decimal("0.001"),
+        ):
             with self.subTest(tolerance=tolerance):
                 result = self._optimize(model, bounds, tolerance=tolerance)
-                self.assertEqual(result.criteria, default.criteria)
+                expected = self._optimize(model, bounds, tolerance=float(tolerance))
+                self.assertEqual(result.criteria, expected.criteria)
 
     def test_skipped_criterion_keeps_its_own_row(self):
         model = self._make_model(torch.double, seed=1)

@@ -59,7 +59,7 @@ class ThreePointInfillResult(NamedTuple):
 def _is_boolean(value: object) -> bool:
     if isinstance(value, Tensor):
         return value.dtype == torch.bool
-    return isinstance(value, (bool, np.bool_))
+    return np.asarray(value).dtype == np.bool_
 
 
 def optimize_acqf_three_point_infill(
@@ -92,10 +92,11 @@ def optimize_acqf_three_point_infill(
     """
     try:
         valid = not _is_boolean(tolerance) and bool(tolerance >= 0)
-    except (TypeError, RuntimeError):
+    except (TypeError, RuntimeError, ValueError):
         valid = False
     if not valid:
         raise ValueError("tolerance must be a non-negative number.")
+    tolerance = float(tolerance)
 
     candidates = []
     values = []
