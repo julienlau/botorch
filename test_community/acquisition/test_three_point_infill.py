@@ -325,6 +325,21 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
                                 (unit[i] - unit[j]).abs().max().item(), tolerance
                             )
 
+    def test_inequality_constraint_excludes_all_unconstrained_optima(self):
+        model = self._make_model(torch.double)
+        bounds = self._bounds(torch.double)
+        unconstrained = self._optimize(model, bounds)
+        self.assertTrue((unconstrained.criterion_candidates[:, 0] > 0.6).all())
+
+        constrained = self._optimize(
+            model,
+            bounds,
+            inequality_constraints=[
+                (torch.tensor([0]), torch.tensor([-1.0], dtype=torch.double), -0.6)
+            ],
+        )
+        self.assertTrue((constrained.criterion_candidates[:, 0] <= 0.6 + 1e-6).all())
+
     def test_equality_constraint_fixes_second_coordinate(self):
         model = self._make_model(torch.double)
         bounds = self._bounds(torch.double)
@@ -356,13 +371,22 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
     def test_optimizer_options_are_accepted_and_forwarded(self):
         model = self._make_model(torch.double)
         bounds = self._bounds(torch.double)
-        for num_restarts, raw_samples in ((2, 32), (1, 1)):
-            with self.subTest(num_restarts=num_restarts, raw_samples=raw_samples):
+        starting_points = bounds.new_tensor([[[0.25, 0.25]], [[0.75, 0.75]]])
+        for restarts, samples in ((2, 32), (1, 1)):
+            with self.subTest(num_restarts=restarts, raw_samples=samples):
+
+                def initial_conditions(num_restarts, raw_samples, **kwargs):
+                    self.assertEqual(num_restarts, restarts)
+                    self.assertEqual(raw_samples, samples)
+                    return starting_points[:num_restarts]
+
                 result = self._optimize(
                     model,
                     bounds,
-                    num_restarts=num_restarts,
-                    raw_samples=raw_samples,
+                    num_restarts=restarts,
+                    raw_samples=samples,
+                    ic_generator=initial_conditions,
+                    options={"maxiter": 0, "method": "SLSQP"},
                 )
                 self.assertIsInstance(result, ThreePointInfillResult)
                 self.assertEqual(result.criterion_candidates.shape, torch.Size([3, 2]))
@@ -375,3 +399,17 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
                 self.assertTrue(
                     ((bounds[0] <= candidates) & (candidates <= bounds[1])).all()
                 )
+                matches = candidates[:, None, :] == starting_points[:restarts, 0, :]
+                self.assertTrue(matches.all(dim=-1).any(dim=-1).all())
+
+    def test_return_best_only_false_raises(self):
+        model = self._make_model(torch.double)
+        bounds = self._bounds(torch.double)
+        with self.assertRaises(ValueError):
+            self._optimize(model, bounds, return_best_only=False)
+
+    def test_return_acq_values_false_raises(self):
+        model = self._make_model(torch.double)
+        bounds = self._bounds(torch.double)
+        with self.assertRaises(ValueError):
+            self._optimize(model, bounds, return_acq_values=False)

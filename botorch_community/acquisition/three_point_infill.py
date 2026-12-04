@@ -19,7 +19,7 @@ Contributor: julienlau
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import numpy as np
 import torch
@@ -70,7 +70,7 @@ def optimize_acqf_three_point_infill(
     model: Model,
     bounds: Tensor,
     tolerance: float = 1e-3,
-    **optimize_kwargs,
+    **optimize_kwargs: Any,
 ) -> ThreePointInfillResult:
     r"""Optimize one candidate for each signed confidence-bound criterion.
 
@@ -94,7 +94,9 @@ def optimize_acqf_three_point_infill(
             ``nonlinear_inequality_constraints``, ``fixed_features``,
             ``options`` and ``post_processing_func``. They are applied to each
             criterion. Defaults are ``num_restarts=20`` and ``raw_samples=1024``,
-            and any of them can be overridden.
+            and either can be overridden. ``return_best_only`` and
+            ``return_acq_values`` must stay ``True`` so each criterion returns
+            one candidate and its acquisition value.
 
     Returns:
         A :class:`ThreePointInfillResult`. Walking the criteria in the order
@@ -110,6 +112,14 @@ def optimize_acqf_three_point_infill(
         valid = False
     if not valid:
         raise ValueError("tolerance must be a non-negative number.")
+
+    if not optimize_kwargs.get("return_best_only", True) or not optimize_kwargs.get(
+        "return_acq_values", True
+    ):
+        raise ValueError(
+            "return_best_only and return_acq_values must stay True: "
+            "each criterion needs one candidate."
+        )
 
     candidates = []
     values = []
