@@ -222,6 +222,8 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
             np.array([1e-3]),
             np.array([[1e-3]]),
             torch.tensor([1e-3, 1e-3]),
+            torch.tensor([1e-3]),
+            torch.tensor([[1e-3]]),
             Decimal("NaN"),
             Decimal("-1"),
             1 + 0j,
@@ -229,7 +231,9 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
             10**400,
         ):
             with self.subTest(tolerance=tolerance):
-                with self.assertRaises(ValueError):
+                with self.assertRaisesRegex(
+                    ValueError, r"^tolerance must be a non-negative number\.$"
+                ):
                     optimize_acqf_three_point_infill(
                         model=model, bounds=bounds, tolerance=tolerance
                     )

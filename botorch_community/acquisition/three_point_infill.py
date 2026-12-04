@@ -59,10 +59,11 @@ class ThreePointInfillResult(NamedTuple):
 
 def _is_real(value: object) -> bool:
     if isinstance(value, Tensor):
-        return not value.is_complex() and value.dtype != torch.bool
+        return value.dim() == 0 and not value.is_complex() and value.dtype != torch.bool
     if isinstance(value, Decimal):
         return True
-    return np.asarray(value).dtype.kind in "iuf"
+    array = np.asarray(value)
+    return array.ndim == 0 and array.dtype.kind in "iuf"
 
 
 def optimize_acqf_three_point_infill(
