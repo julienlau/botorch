@@ -324,3 +324,54 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
                             self.assertGreater(
                                 (unit[i] - unit[j]).abs().max().item(), tolerance
                             )
+
+    def test_equality_constraint_fixes_second_coordinate(self):
+        model = self._make_model(torch.double)
+        bounds = self._bounds(torch.double)
+        result = self._optimize(
+            model,
+            bounds,
+            equality_constraints=[
+                (torch.tensor([1]), torch.tensor([1.0], dtype=torch.double), 0.3)
+            ],
+        )
+        self.assertAllClose(
+            result.criterion_candidates[:, 1],
+            torch.tensor([0.3, 0.3, 0.3], device=self.device, dtype=torch.double),
+            atol=1e-6,
+            rtol=0,
+        )
+
+    def test_fixed_feature_pins_first_coordinate(self):
+        model = self._make_model(torch.double)
+        bounds = self._bounds(torch.double)
+        result = self._optimize(model, bounds, fixed_features={0: 0.4})
+        self.assertAllClose(
+            result.criterion_candidates[:, 0],
+            torch.tensor([0.4, 0.4, 0.4], device=self.device, dtype=torch.double),
+            atol=1e-6,
+            rtol=0,
+        )
+
+    def test_optimizer_options_are_accepted_and_forwarded(self):
+        model = self._make_model(torch.double)
+        bounds = self._bounds(torch.double)
+        for num_restarts, raw_samples in ((2, 32), (1, 1)):
+            with self.subTest(num_restarts=num_restarts, raw_samples=raw_samples):
+                result = self._optimize(
+                    model,
+                    bounds,
+                    num_restarts=num_restarts,
+                    raw_samples=raw_samples,
+                )
+                self.assertIsInstance(result, ThreePointInfillResult)
+                self.assertEqual(result.criterion_candidates.shape, torch.Size([3, 2]))
+                self.assertEqual(result.criterion_values.shape, torch.Size([3]))
+                self.assertEqual(
+                    sorted(b for row in result.criteria for b in row),
+                    sorted(self.B_VALUES),
+                )
+                candidates = result.criterion_candidates
+                self.assertTrue(
+                    ((bounds[0] <= candidates) & (candidates <= bounds[1])).all()
+                )

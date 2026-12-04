@@ -70,6 +70,7 @@ def optimize_acqf_three_point_infill(
     model: Model,
     bounds: Tensor,
     tolerance: float = 1e-3,
+    **optimize_kwargs,
 ) -> ThreePointInfillResult:
     r"""Optimize one candidate for each signed confidence-bound criterion.
 
@@ -87,6 +88,13 @@ def optimize_acqf_three_point_infill(
             ``(x - lower) / (upper - lower)``, that still counts as coincident.
             Must be a non-negative number. Defaults to ``1e-3``; pass another
             value to override it.
+        optimize_kwargs: The constraint and optimizer arguments of
+            :func:`botorch.optim.optimize_acqf`, such as
+            ``inequality_constraints``, ``equality_constraints``,
+            ``nonlinear_inequality_constraints``, ``fixed_features``,
+            ``options`` and ``post_processing_func``. They are applied to each
+            criterion. Defaults are ``num_restarts=20`` and ``raw_samples=1024``,
+            and any of them can be overridden.
 
     Returns:
         A :class:`ThreePointInfillResult`. Walking the criteria in the order
@@ -111,8 +119,11 @@ def optimize_acqf_three_point_infill(
             acq_function=acq_function,
             bounds=bounds,
             q=1,
-            num_restarts=NUM_RESTARTS,
-            raw_samples=RAW_SAMPLES,
+            **{
+                "num_restarts": NUM_RESTARTS,
+                "raw_samples": RAW_SAMPLES,
+                **optimize_kwargs,
+            },
         )
         candidates.append(candidate)
         values.append(value)
