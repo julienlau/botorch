@@ -11,6 +11,7 @@ from botorch.utils.testing import BotorchTestCase
 from botorch_community.acquisition.signed_confidence_bound import SignedConfidenceBound
 from botorch_community.acquisition.three_point_infill import (
     optimize_acqf_three_point_infill,
+    ThreePointInfillResult,
 )
 from gpytorch.mlls import ExactMarginalLogLikelihood
 
@@ -37,12 +38,21 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
             [[-2.0, 0.5], [-1.0, 3.0]], device=self.device, dtype=torch.double
         )
 
+    def _unit(self, points: torch.Tensor, bounds: torch.Tensor) -> torch.Tensor:
+        return (points - bounds[0]) / (bounds[1] - bounds[0])
+
+    def _optimize(
+        self, model: SingleTaskGP, bounds: torch.Tensor, **kwargs
+    ) -> ThreePointInfillResult:
+        torch.manual_seed(1234)
+        return optimize_acqf_three_point_infill(model=model, bounds=bounds, **kwargs)
+
     def test_returns_candidates_and_values_in_b_order(self):
         model = self._make_model(torch.double)
         bounds = self._bounds(torch.double)
-        candidates, values = optimize_acqf_three_point_infill(
-            model=model, bounds=bounds
-        )
+        result = optimize_acqf_three_point_infill(model=model, bounds=bounds)
+        candidates = result.criterion_candidates
+        values = result.criterion_values
         self.assertEqual(candidates.shape, torch.Size([3, 2]))
         self.assertEqual(values.shape, torch.Size([3]))
         for i, b in enumerate(self.B_VALUES):
@@ -56,23 +66,25 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
             with self.subTest(dtype=dtype):
                 model = self._make_model(dtype)
                 bounds = self._bounds(dtype)
-                candidates, _ = optimize_acqf_three_point_infill(
-                    model=model, bounds=bounds
-                )
+                result = optimize_acqf_three_point_infill(model=model, bounds=bounds)
+                candidates = result.criterion_candidates
                 self.assertTrue((candidates >= bounds[0]).all())
                 self.assertTrue((candidates <= bounds[1]).all())
 
     def test_candidates_within_non_unit_bounds(self):
         model = self._make_model(torch.double)
         bounds = self._non_unit_bounds()
-        candidates, _ = optimize_acqf_three_point_infill(model=model, bounds=bounds)
+        result = optimize_acqf_three_point_infill(model=model, bounds=bounds)
+        candidates = result.criterion_candidates
         self.assertEqual(candidates.shape, torch.Size([3, 2]))
         self.assertTrue(((bounds[0] <= candidates) & (candidates <= bounds[1])).all())
 
     def test_each_criterion_is_near_grid_optimum(self):
         model = self._make_model(torch.double, fit=True)
         for bounds in (self._bounds(torch.double), self._non_unit_bounds()):
-            _, values = optimize_acqf_three_point_infill(model=model, bounds=bounds)
+            values = optimize_acqf_three_point_infill(
+                model=model, bounds=bounds
+            ).criterion_values
             axes = [
                 torch.linspace(
                     lower, upper, 101, device=self.device, dtype=bounds.dtype
@@ -89,12 +101,70 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
         model = self._make_model(torch.double)
         bounds = self._bounds(torch.double)
         torch.manual_seed(1234)
-        first_candidates, first_values = optimize_acqf_three_point_infill(
-            model=model, bounds=bounds
-        )
+        first = optimize_acqf_three_point_infill(model=model, bounds=bounds)
         torch.manual_seed(1234)
-        second_candidates, second_values = optimize_acqf_three_point_infill(
-            model=model, bounds=bounds
+        second = optimize_acqf_three_point_infill(model=model, bounds=bounds)
+        self.assertTrue(
+            torch.equal(first.criterion_candidates, second.criterion_candidates)
         )
-        self.assertTrue(torch.equal(first_candidates, second_candidates))
-        self.assertTrue(torch.equal(first_values, second_values))
+        self.assertTrue(torch.equal(first.criterion_values, second.criterion_values))
+
+    def test_full_tolerance_merges_all_criteria(self):
+        model = self._make_model(torch.double)
+        bounds = self._bounds(torch.double)
+        result = self._optimize(model, bounds, tolerance=1.0)
+        self.assertIsInstance(result, ThreePointInfillResult)
+        self.assertEqual(result.criteria, ((0.0, 1.0, -1.0),))
+        self.assertEqual(result.candidates.shape, torch.Size([1, 2]))
+        self.assertTrue(
+            torch.equal(result.candidates[0], result.criterion_candidates[0])
+        )
+        self.assertTrue(torch.equal(result.values, result.criterion_values[:1]))
+
+    def test_zero_tolerance_keeps_distinct_criteria(self):
+        model = self._make_model(torch.double)
+        bounds = self._bounds(torch.double)
+        result = self._optimize(model, bounds, tolerance=0.0)
+        unit = self._unit(result.criterion_candidates, bounds)
+        for i, j in ((0, 1), (0, 2), (1, 2)):
+            with self.subTest(i=i, j=j):
+                self.assertGreater((unit[i] - unit[j]).abs().max().item(), 0.0)
+        self.assertEqual(result.criteria, ((0.0,), (1.0,), (-1.0,)))
+        self.assertTrue(torch.equal(result.candidates, result.criterion_candidates))
+        self.assertTrue(torch.equal(result.values, result.criterion_values))
+
+    def test_default_tolerance_is_one_e_minus_three(self):
+        model = self._make_model(torch.double)
+        bounds = self._bounds(torch.double)
+        default = self._optimize(model, bounds)
+        explicit = self._optimize(model, bounds, tolerance=1e-3)
+        self.assertTrue(torch.equal(default.candidates, explicit.candidates))
+        self.assertTrue(torch.equal(default.values, explicit.values))
+        self.assertEqual(default.criteria, explicit.criteria)
+        self.assertTrue(
+            torch.equal(default.criterion_candidates, explicit.criterion_candidates)
+        )
+        self.assertTrue(
+            torch.equal(default.criterion_values, explicit.criterion_values)
+        )
+        merged = self._optimize(model, bounds, tolerance=1.0)
+        self.assertNotEqual(merged.criteria, default.criteria)
+
+    def test_rows_are_distinct_and_cover_every_criterion(self):
+        model = self._make_model(torch.double)
+        for bounds in (self._bounds(torch.double), self._non_unit_bounds()):
+            for tolerance in (0.0, 1e-3, 1.0):
+                with self.subTest(bounds=bounds, tolerance=tolerance):
+                    result = self._optimize(model, bounds, tolerance=tolerance)
+                    num_rows = result.candidates.shape[0]
+                    self.assertEqual(len(result.criteria), num_rows)
+                    self.assertEqual(
+                        sorted(b for row in result.criteria for b in row),
+                        sorted(self.B_VALUES),
+                    )
+                    unit = self._unit(result.candidates, bounds)
+                    for i in range(num_rows):
+                        for j in range(i + 1, num_rows):
+                            self.assertGreater(
+                                (unit[i] - unit[j]).abs().max().item(), tolerance
+                            )

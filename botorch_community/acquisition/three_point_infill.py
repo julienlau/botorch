@@ -16,6 +16,8 @@ Contributor: julienlau
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 import torch
 from botorch.models.model import Model
 from botorch.optim import optimize_acqf
@@ -27,26 +29,56 @@ NUM_RESTARTS = 20
 RAW_SAMPLES = 1024
 
 
+class ThreePointInfillResult(NamedTuple):
+    r"""Result of :func:`optimize_acqf_three_point_infill`.
+
+    Attributes:
+        candidates: A ``k x d`` tensor of the distinct batch rows, with
+            ``1 <= k <= 3``. Each row is the candidate of its earliest criterion.
+        values: A tensor of shape ``(k,)`` holding the criterion value of the
+            criterion that keeps each row.
+        criteria: A tuple of ``k`` tuples of floats. For each row, the ``b``
+            values of every criterion that produced it, in the order ``b = 0``,
+            ``+1``, ``-1``.
+        criterion_candidates: A ``3 x d`` tensor with one candidate per
+            criterion, in the order ``b = 0``, ``+1``, ``-1``.
+        criterion_values: A tensor of shape ``(3,)`` holding each criterion's
+            value at its candidate.
+    """
+
+    candidates: Tensor
+    values: Tensor
+    criteria: tuple[tuple[float, ...], ...]
+    criterion_candidates: Tensor
+    criterion_values: Tensor
+
+
 def optimize_acqf_three_point_infill(
     model: Model,
     bounds: Tensor,
-) -> tuple[Tensor, Tensor]:
+    tolerance: float = 1e-3,
+) -> ThreePointInfillResult:
     r"""Optimize one candidate for each signed confidence-bound criterion.
 
     For each ``b`` in ``(0.0, 1.0, -1.0)``, in that order, this maximizes
     ``SignedConfidenceBound(model=model, b=b)`` over ``bounds`` with ``q=1``
-    and no pending points.
+    and no pending points. Candidates that coincide are merged into one batch
+    row, so the batch holds only distinct candidates.
 
     Args:
         model: A fitted single-output GP model.
         bounds: A ``2 x d`` tensor of lower and upper bounds for each feature,
             as in :func:`botorch.optim.optimize_acqf`.
+        tolerance: The largest difference, in normalized box coordinates
+            ``(x - lower) / (upper - lower)``, between two candidates that
+            still counts as coincident. Defaults to ``1e-3``; pass another
+            value to override it.
 
     Returns:
-        A two-element tuple ``(candidates, values)``. ``candidates`` is a
-        ``3 x d`` tensor with one row per criterion, in the order ``b = 0``,
-        ``+1``, ``-1``. ``values`` is a tensor of shape ``(3,)`` holding each
-        criterion's value at its candidate.
+        A :class:`ThreePointInfillResult`. Walking the criteria in the order
+        ``b = 0``, ``+1``, ``-1``, each candidate joins the earliest batch row
+        within ``tolerance`` of it, or starts a new row. A merged row keeps the
+        location of the earliest criterion that produced it.
     """
     candidates = []
     values = []
@@ -61,4 +93,25 @@ def optimize_acqf_three_point_infill(
         )
         candidates.append(candidate)
         values.append(value)
-    return torch.cat(candidates, dim=0), torch.stack(values)
+    criterion_candidates = torch.cat(candidates, dim=0)
+    criterion_values = torch.stack(values)
+
+    lower, upper = bounds
+    unit = (criterion_candidates - lower) / (upper - lower)
+    rows = []
+    criteria = []
+    for i, b in enumerate(THREE_POINT_INFILL_B_VALUES):
+        for j, row in enumerate(rows):
+            if (unit[i] - unit[row]).abs().max() <= tolerance:
+                criteria[j].append(b)
+                break
+        else:
+            rows.append(i)
+            criteria.append([b])
+    return ThreePointInfillResult(
+        candidates=criterion_candidates[rows],
+        values=criterion_values[rows],
+        criteria=tuple(tuple(row_criteria) for row_criteria in criteria),
+        criterion_candidates=criterion_candidates,
+        criterion_values=criterion_values,
+    )
