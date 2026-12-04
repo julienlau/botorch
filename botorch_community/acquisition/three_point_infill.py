@@ -71,8 +71,8 @@ def optimize_acqf_three_point_infill(
             as in :func:`botorch.optim.optimize_acqf`.
         tolerance: The largest difference, in normalized box coordinates
             ``(x - lower) / (upper - lower)``, between two candidates that
-            still counts as coincident. Defaults to ``1e-3``; pass another
-            value to override it.
+            still counts as coincident. Must be a non-negative number.
+            Defaults to ``1e-3``; pass another value to override it.
 
     Returns:
         A :class:`ThreePointInfillResult`. Walking the criteria in the order
@@ -80,6 +80,9 @@ def optimize_acqf_three_point_infill(
         within ``tolerance`` of it, or starts a new row. A merged row keeps the
         location of the earliest criterion that produced it.
     """
+    if not tolerance >= 0:
+        raise ValueError("tolerance must be a non-negative number.")
+
     candidates = []
     values = []
     for b in THREE_POINT_INFILL_B_VALUES:

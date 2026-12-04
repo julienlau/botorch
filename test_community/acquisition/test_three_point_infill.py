@@ -4,6 +4,8 @@
 # This source code is licensed under the MIT license found in the
 # LICENSE file in the root directory of this source tree.
 
+import inspect
+
 import torch
 from botorch.fit import fit_gpytorch_mll
 from botorch.models import SingleTaskGP
@@ -134,6 +136,8 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
         self.assertTrue(torch.equal(result.values, result.criterion_values))
 
     def test_default_tolerance_is_one_e_minus_three(self):
+        signature = inspect.signature(optimize_acqf_three_point_infill)
+        self.assertEqual(signature.parameters["tolerance"].default, 1e-3)
         model = self._make_model(torch.double)
         bounds = self._bounds(torch.double)
         default = self._optimize(model, bounds)
@@ -149,6 +153,30 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
         )
         merged = self._optimize(model, bounds, tolerance=1.0)
         self.assertNotEqual(merged.criteria, default.criteria)
+
+    def test_gap_equal_to_tolerance_merges_criteria(self):
+        model = self._make_model(torch.double)
+        bounds = self._bounds(torch.double)
+        distinct = self._optimize(model, bounds, tolerance=0.0)
+        unit = self._unit(distinct.criterion_candidates[:2], bounds)
+        gap = (unit[0] - unit[1]).abs().max().item()
+        self.assertGreater(gap, 0.0)
+
+        at_gap = self._optimize(model, bounds, tolerance=gap)
+        self.assertTrue(any(0.0 in row and 1.0 in row for row in at_gap.criteria))
+
+        below_gap = self._optimize(model, bounds, tolerance=gap * (1 - 1e-6))
+        self.assertFalse(any(0.0 in row and 1.0 in row for row in below_gap.criteria))
+
+    def test_invalid_tolerance_raises(self):
+        model = self._make_model(torch.double)
+        bounds = self._bounds(torch.double)
+        for tolerance in (-1.0, float("nan")):
+            with self.subTest(tolerance=tolerance):
+                with self.assertRaises(ValueError):
+                    optimize_acqf_three_point_infill(
+                        model=model, bounds=bounds, tolerance=tolerance
+                    )
 
     def test_rows_are_distinct_and_cover_every_criterion(self):
         model = self._make_model(torch.double)
