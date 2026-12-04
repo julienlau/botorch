@@ -152,7 +152,7 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
         self.assertTrue(torch.equal(result.values, result.criterion_values))
 
     def test_tie_breaks_to_earliest_row(self):
-        model = self._make_model(torch.double, seed=12)
+        model = self._make_model(torch.double, seed=110)
         bounds = self._bounds(torch.double)
         result = self._optimize(model, bounds, tolerance=0.0)
         unit = self._unit(result.criterion_candidates, bounds)
@@ -160,6 +160,7 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
         d02 = (unit[0] - unit[2]).abs().max().item()
         d12 = (unit[1] - unit[2]).abs().max().item()
         self.assertGreater(d01, max(d02, d12))
+        self.assertLess(d12, d02)
 
         tied = self._optimize(model, bounds, tolerance=max(d02, d12))
         self.assertEqual(tied.criteria, ((0.0, -1.0), (1.0,)))
@@ -252,6 +253,18 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
                 result = self._optimize(model, bounds, tolerance=tolerance)
                 expected = self._optimize(model, bounds, tolerance=float(tolerance))
                 self.assertEqual(result.criteria, expected.criteria)
+        for tolerance in (
+            1.0,
+            np.float32(1.0),
+            torch.tensor(1.0),
+            np.array(1.0),
+            Decimal("1.0"),
+        ):
+            with self.subTest(tolerance=tolerance):
+                result = self._optimize(model, bounds, tolerance=tolerance)
+                expected = self._optimize(model, bounds, tolerance=float(tolerance))
+                self.assertEqual(result.criteria, expected.criteria)
+                self.assertEqual(result.criteria, ((0.0, 1.0, -1.0),))
 
     def test_skipped_criterion_keeps_its_own_row(self):
         model = self._make_model(torch.double, seed=1)
