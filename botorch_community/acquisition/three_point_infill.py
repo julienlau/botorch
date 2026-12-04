@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
+import numpy as np
 import torch
 from botorch.models.model import Model
 from botorch.optim import optimize_acqf
@@ -55,6 +56,12 @@ class ThreePointInfillResult(NamedTuple):
     criterion_values: Tensor
 
 
+def _is_boolean(value: object) -> bool:
+    if isinstance(value, Tensor):
+        return value.dtype == torch.bool
+    return isinstance(value, (bool, np.bool_))
+
+
 def optimize_acqf_three_point_infill(
     model: Model,
     bounds: Tensor,
@@ -84,7 +91,7 @@ def optimize_acqf_three_point_infill(
         location of the earliest criterion that produced it.
     """
     try:
-        valid = not isinstance(tolerance, bool) and bool(tolerance >= 0)
+        valid = not _is_boolean(tolerance) and bool(tolerance >= 0)
     except (TypeError, RuntimeError):
         valid = False
     if not valid:

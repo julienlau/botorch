@@ -210,6 +210,9 @@ class TestOptimizeAcqfThreePointInfill(BotorchTestCase):
             "0.1",
             None,
             True,
+            np.bool_(True),
+            torch.tensor(True),
+            torch.tensor(False),
             torch.tensor([1e-3, 1e-3]),
         ):
             with self.subTest(tolerance=tolerance):
